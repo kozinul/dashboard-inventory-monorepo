@@ -19,6 +19,10 @@ const RentalSchema: Schema = new Schema({
     assetId: { type: Schema.Types.ObjectId, ref: 'Asset', required: true },
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true }, // Assuming 'User' model exists
     eventId: { type: Schema.Types.ObjectId, ref: 'Event' },
+    locationId: { type: Schema.Types.ObjectId, ref: 'Location' },
+    location: { type: String, trim: true },
+    locationDetail: { type: String, trim: true },
+    building: { type: String, trim: true },
     rentalDate: { type: Date, default: Date.now },
     expectedReturnDate: { type: Date, required: true },
     returnedDate: { type: Date },

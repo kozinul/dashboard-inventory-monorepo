@@ -25,6 +25,18 @@ const assignmentSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Location'
     },
+    location: {
+        type: String,
+        trim: true
+    },
+    locationDetail: {
+        type: String,
+        trim: true
+    },
+    building: {
+        type: String,
+        trim: true
+    },
     assignedDate: {
         type: Date,
         default: Date.now,

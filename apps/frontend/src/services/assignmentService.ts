@@ -15,6 +15,9 @@ export interface Assignment {
     status: 'assigned' | 'returned' | 'overdue' | 'active' | 'due-today' | 'maintenance';
     notes?: string;
     locationId?: any; // Populated Location object or ID
+    location?: string;
+    locationDetail?: string;
+    building?: string;
 }
 
 // Mock data store removed

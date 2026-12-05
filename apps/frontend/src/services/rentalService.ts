@@ -22,6 +22,10 @@ export interface Rental {
     rentalDate: string;
     expectedReturnDate: string;
     returnedDate?: string;
+    locationId?: string | { _id: string; name: string };
+    location?: string;
+    locationDetail?: string;
+    building?: string;
     status: 'active' | 'returned' | 'overdue';
     notes?: string;
 }

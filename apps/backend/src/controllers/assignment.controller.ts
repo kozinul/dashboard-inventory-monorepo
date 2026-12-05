@@ -4,6 +4,7 @@ import { Asset } from '../models/asset.model.js';
 import { AssetHistory } from '../models/assetHistory.model.js';
 import { User } from '../models/user.model.js';
 import { recordAuditLog } from '../utils/logger.js';
+import { resolveLocationFields } from '../utils/locationSync.js';
 
 export const createAssignment = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -31,6 +32,16 @@ export const createAssignment = async (req: Request, res: Response, next: NextFu
                 res.status(403);
                 throw new Error('You can only assign assets from your department');
             }
+        }
+
+        if (!locationId) {
+            res.status(400);
+            throw new Error('A Room location is required for an assignment');
+        }
+        const locationFields = await resolveLocationFields(locationId, true);
+        if (!locationFields) {
+            res.status(400);
+            throw new Error('Selected location not found');
         }
 
         // Sanitize userId
@@ -61,7 +72,7 @@ export const createAssignment = async (req: Request, res: Response, next: NextFu
             userId: finalUserId,
             assignedTo,
             assignedToTitle,
-            locationId,
+            ...locationFields,
             notes,
             assignedDate: assignedDate || new Date(),
             status: 'assigned',
@@ -69,11 +80,7 @@ export const createAssignment = async (req: Request, res: Response, next: NextFu
         });
 
         // Update Asset status and Location
-        const assetUpdate: any = { status: 'assigned' };
-
-        if (locationId) {
-            assetUpdate.locationId = locationId;
-        }
+        const assetUpdate: any = { status: 'assigned', ...locationFields };
 
         await Asset.findByIdAndUpdate(assetId, assetUpdate);
 
@@ -292,12 +299,19 @@ export const updateAssignment = async (req: Request, res: Response, next: NextFu
         if (notes !== undefined) assignment.notes = notes;
         if (assignedDate !== undefined) assignment.assignedDate = assignedDate;
 
-        // Handle location change
-        if (locationId && assignment.locationId?.toString() !== locationId) {
-            assignment.locationId = locationId;
-
-            // Also update the asset's location to stay in sync
-            await Asset.findByIdAndUpdate(assignment.assetId, { locationId });
+        // Handle location change and keep all denormalized fields synchronized.
+        if (locationId !== undefined) {
+            if (!locationId) {
+                res.status(400);
+                throw new Error('A Room location is required for an assignment');
+            }
+            const locationFields = await resolveLocationFields(locationId, true);
+            if (!locationFields) {
+                res.status(400);
+                throw new Error('Selected location not found');
+            }
+            Object.assign(assignment, locationFields);
+            await Asset.findByIdAndUpdate(assignment.assetId, locationFields);
         }
 
         await assignment.save();
@@ -332,15 +346,27 @@ export const bulkUpdateRecipient = async (req: Request, res: Response, next: Nex
             throw new Error('No active assignments found for this recipient');
         }
 
+        let locationFields: Awaited<ReturnType<typeof resolveLocationFields>> = null;
+        if (newLocationId !== undefined) {
+            if (!newLocationId) {
+                res.status(400);
+                throw new Error('A Room location is required for an assignment');
+            }
+            locationFields = await resolveLocationFields(newLocationId, true);
+            if (!locationFields) {
+                res.status(400);
+                throw new Error('Selected location not found');
+            }
+        }
+
         // Update loop
         const updates = assignments.map(async (assignment) => {
             if (newName) assignment.assignedTo = newName;
             if (newTitle) assignment.assignedToTitle = newTitle;
 
-            if (newLocationId && assignment.locationId?.toString() !== newLocationId) {
-                assignment.locationId = newLocationId;
-                // Sync asset location
-                await Asset.findByIdAndUpdate(assignment.assetId, { locationId: newLocationId });
+            if (locationFields) {
+                Object.assign(assignment, locationFields);
+                await Asset.findByIdAndUpdate(assignment.assetId, locationFields);
             }
 
             return assignment.save();

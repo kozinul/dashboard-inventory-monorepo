@@ -63,6 +63,7 @@ export function AssignAssetForm() {
                 userId: selectedUser,
                 rentalDate: checkoutDate,
                 expectedReturnDate: dueDate,
+                locationId: selectedLocation || undefined,
                 notes: notes,
                 status: 'active'
             });

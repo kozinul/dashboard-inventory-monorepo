@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { assignmentService, Assignment } from '@/services/assignmentService';
 import { userService, User } from '@/services/userService';
+import { locationService, BoxLocation } from '@/services/locationService';
 import Swal from 'sweetalert2';
 import { useAuthStore } from '@/store/authStore';
 
@@ -27,6 +28,14 @@ export function EditAssignmentModal({
     const [selectedUserId, setSelectedUserId] = useState('');
     const [isRegisteredUser, setIsRegisteredUser] = useState(false);
     const [users, setUsers] = useState<User[]>([]);
+    const [locations, setLocations] = useState<BoxLocation[]>([]);
+    const [selectedLocationId, setSelectedLocationId] = useState('');
+
+    const selectableLocations = locations.filter(location => location.type.toLowerCase() === 'room');
+
+    useEffect(() => {
+        locationService.getAll().then(setLocations).catch(error => console.error('Failed to load locations', error));
+    }, []);
 
     useEffect(() => {
         loadUsers();
@@ -48,6 +57,8 @@ export function EditAssignmentModal({
             setRecipientTitle(assignment.assignedToTitle || '');
             setNotes(assignment.notes || '');
             setAssignedDate(assignment.assignedDate ? new Date(assignment.assignedDate).toISOString().split('T')[0] || '' : '');
+            const assignmentLocationId = typeof assignment.locationId === 'object' ? assignment.locationId._id : assignment.locationId;
+            setSelectedLocationId(assignmentLocationId || '');
 
             if (assignment.userId) {
                 const uId = typeof assignment.userId === 'object' ? (assignment.userId as any)._id : assignment.userId;
@@ -72,7 +83,8 @@ export function EditAssignmentModal({
                 assignedTo: recipientName,
                 assignedToTitle: recipientTitle,
                 notes,
-                assignedDate: assignedDate ? new Date(assignedDate) : undefined
+                assignedDate: assignedDate ? new Date(assignedDate) : undefined,
+                locationId: selectedLocationId
             });
 
             Swal.fire({
@@ -173,6 +185,22 @@ export function EditAssignmentModal({
                                 </div>
                             </div>
                         )}
+                    </div>
+
+                    {/* Location */}
+                    <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Room</label>
+                        <select
+                            className="w-full p-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-2 focus:ring-primary outline-none transition-all"
+                            value={selectedLocationId}
+                            onChange={e => setSelectedLocationId(e.target.value)}
+                            required
+                        >
+                            <option value="">-- Select Room --</option>
+                            {selectableLocations.map(location => (
+                                <option key={location._id} value={location._id}>{location.name}</option>
+                            ))}
+                        </select>
                     </div>
 
                     {/* Date & Notes */}

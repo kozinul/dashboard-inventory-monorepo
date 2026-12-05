@@ -2,6 +2,7 @@ import Rental from '../models/rental.model.js';
 import { Asset } from '../models/asset.model.js';
 import { AssetHistory } from '../models/assetHistory.model.js';
 import { recordAuditLog } from '../utils/logger.js';
+import { resolveLocationFields } from '../utils/locationSync.js';
 import { Request, Response, NextFunction } from 'express';
 
 export const createRental = async (req: Request, res: Response, next: NextFunction) => {
@@ -20,8 +21,16 @@ export const createRental = async (req: Request, res: Response, next: NextFuncti
             }
         }
 
+        const locationFields = req.body.locationId
+            ? await resolveLocationFields(req.body.locationId)
+            : null;
+        if (req.body.locationId && !locationFields) {
+            return res.status(400).json({ message: 'Selected location not found' });
+        }
+
         const rental = new Rental({
             ...req.body,
+            ...(locationFields || {}),
             // Set branchId based on user role
             branchId: req.user.role === 'superuser'
                 ? (req.body.branchId || (req.user as any).branchId)
@@ -29,10 +38,11 @@ export const createRental = async (req: Request, res: Response, next: NextFuncti
         });
         await rental.save();
 
-        // Update Asset Status
+        // Update Asset Status and synchronize all location fields.
         const rentedAsset = await Asset.findById(req.body.assetId);
         if (rentedAsset) {
             rentedAsset.status = 'rented';
+            if (locationFields) Object.assign(rentedAsset, locationFields);
             await rentedAsset.save();
         }
 
@@ -139,7 +149,24 @@ export const getRentalById = async (req: Request, res: Response, next: NextFunct
 export const updateRental = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const { id } = req.params;
-        const rental = await Rental.findByIdAndUpdate(id, req.body, { new: true })
+        const existingRental = await Rental.findById(id);
+        if (!existingRental) {
+            return res.status(404).json({ message: 'Rental not found' });
+        }
+
+        const updateData = { ...req.body };
+        if (updateData.locationId !== undefined) {
+            if (!updateData.locationId) {
+                return res.status(400).json({ message: 'A location is required when provided' });
+            }
+            const locationFields = await resolveLocationFields(updateData.locationId);
+            if (!locationFields) {
+                return res.status(400).json({ message: 'Selected location not found' });
+            }
+            Object.assign(updateData, locationFields);
+            await Asset.findByIdAndUpdate(existingRental.assetId, locationFields);
+        }
+        const rental = await Rental.findByIdAndUpdate(id, updateData, { new: true })
             .populate('assetId')
             .populate('userId')
             .populate('eventId');
