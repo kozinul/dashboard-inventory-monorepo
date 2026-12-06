@@ -27,6 +27,7 @@
     "typescript"
   ],
   "license": "MIT",
+  "packageManager": "pnpm@10.30.3",
   "dependencies": {
     "vite": "^7.3.1"
   }
