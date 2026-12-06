@@ -5,6 +5,10 @@ import { Assignment } from '../models/assignment.model.js';
 import { recordAuditLog } from '../utils/logger.js';
 import { Notification } from '../models/notification.model.js';
 import { AssetHistory } from '../models/assetHistory.model.js';
+import { Location } from '../models/location.model.js';
+import { resolveLocationSnapshot } from '../utils/locationSync.js';
+import { activeAssignmentFilter } from '../utils/assignmentStatus.js';
+import { resolveDepartmentWarehouse, WarehouseResolutionError } from '../utils/warehouseResolution.js';
 import mongoose from 'mongoose';
 
 export const getAssets = async (req: Request, res: Response, next: NextFunction) => {
@@ -206,22 +210,6 @@ export const getAssetById = async (req: Request, res: Response, next: NextFuncti
     }
 };
 
-// Helper to find building from location recursively
-async function resolveBuilding(locationId: string): Promise<string | null> {
-    const { Location } = await import('../models/location.model.js');
-    let current = await Location.findById(locationId);
-    if (!current) return null;
-
-    // Traverse up to find top parent or location with type 'Building'
-    let parent = current;
-    while (parent.parentId) {
-        const nextParent = await Location.findById(parent.parentId);
-        if (!nextParent) break;
-        parent = nextParent;
-    }
-    return parent.name;
-}
-
 export const createAsset = async (req: Request, res: Response, next: NextFunction) => {
     try {
         // RBAC: Auto-assign department for non-superuser roles
@@ -254,72 +242,66 @@ export const createAsset = async (req: Request, res: Response, next: NextFunctio
             req.body.technicalSpecifications = sanitizeKeys(req.body.technicalSpecifications);
         }
 
-        const asset = new Asset({
-            ...req.body,
-            // Set branchId based on user role: only superuser can choose branch
-            branchId: req.user.role === 'superuser'
-                ? (req.body.branchId || (req.user as any).branchId)
-                : (req.user as any).branchId
-        });
+        const { location: _location, locationDetail: _locationDetail, building: _building, ...assetBody } = req.body;
+        const branchId = req.user.role === 'superuser'
+            ? (req.body.branchId || (req.user as any).branchId)
+            : (req.user as any).branchId;
+        const departmentId = req.user.role === 'superuser'
+            ? (assetBody.departmentId || (req.user as any).departmentId)
+            : (req.user as any).departmentId;
 
-        // Auto-assign to Warehouse if no location specified
-        if (!asset.locationId) {
-            const { Location } = await import('../models/location.model.js');
-            let warehouse = null;
-
-            // Try 1: Match department + branch
-            if (asset.departmentId) {
-                warehouse = await Location.findOne({
-                    departmentId: asset.departmentId,
-                    isWarehouse: true,
-                    branchId: asset.branchId
-                });
-            }
-
-            // Try 2: Match branch only
-            if (!warehouse && asset.branchId) {
-                warehouse = await Location.findOne({
-                    branchId: asset.branchId,
-                    isWarehouse: true
-                });
-            }
-
-            // Try 3: Any warehouse
-            if (!warehouse) {
-                warehouse = await Location.findOne({ isWarehouse: true });
-            }
-
-            // Try 4: Match by type/name containing 'warehouse' or 'gudang'
-            if (!warehouse) {
-                warehouse = await Location.findOne({
-                    $or: [
-                        { type: { $regex: /warehouse|gudang/i } },
-                        { name: { $regex: /warehouse|gudang/i } }
-                    ]
-                });
-            }
-
-            if (warehouse) {
-                asset.locationId = warehouse._id;
-                asset.location = warehouse.name;
-            }
+        if (!departmentId) {
+            return res.status(409).json({
+                message: 'Asset creation requires a user Department with a valid Warehouse'
+            });
         }
 
-        // Auto-set status based on location
-        if (asset.locationId) {
-            const { Location } = await import('../models/location.model.js');
-            const targetLocation = await Location.findById(asset.locationId);
-            if (targetLocation) {
-                asset.location = targetLocation.name;
-                if (!targetLocation.isWarehouse) {
-                    asset.status = 'in_use';
-                } else {
-                    asset.status = 'storage';
-                }
+        let requestedLocationId = assetBody.locationId;
+        try {
+            const warehouse = await resolveDepartmentWarehouse({
+                branchId,
+                departmentId,
+                requestedLocationId
+            });
+            requestedLocationId = warehouse._id;
+        } catch (error) {
+            if (error instanceof WarehouseResolutionError) {
+                return res.status(error.statusCode).json({ message: error.message, code: error.code });
             }
-            
-            // Resolve building name
-            asset.building = await resolveBuilding(asset.locationId.toString());
+            throw error;
+        }
+
+        const resolvedLocation = await resolveLocationSnapshot(requestedLocationId, {
+            context: 'new-placement'
+        });
+        const locationFields = {
+            locationId: resolvedLocation.locationId,
+            location: resolvedLocation.location,
+            locationDetail: resolvedLocation.locationDetail,
+            building: resolvedLocation.building
+        };
+        const targetLocation = await Location.findById(resolvedLocation.locationId);
+        if (!targetLocation) {
+            return res.status(409).json({ message: 'Selected location is no longer available' });
+        }
+        if (
+            branchId &&
+            targetLocation.branchId &&
+            targetLocation.branchId.toString() !== branchId.toString()
+        ) {
+            return res.status(403).json({ message: 'Selected location belongs to another branch' });
+        }
+
+        const asset = new Asset({
+            ...assetBody,
+            ...locationFields,
+            // Set branchId based on user role: only superuser can choose branch
+            branchId
+        });
+
+        // Preserve the existing status convention while deriving location snapshots centrally.
+        if (!assetBody.status) {
+            asset.status = targetLocation.isWarehouse ? 'storage' : 'in_use';
         }
 
         await asset.save();
@@ -391,81 +373,51 @@ export const updateAsset = async (req: Request, res: Response, next: NextFunctio
             updateData.technicalSpecifications = sanitizeKeys(updateData.technicalSpecifications);
         }
 
-        // Check if status was explicitly changed in the request
-        const statusExplicitlyChanged = req.body.status !== undefined && req.body.status !== existingAsset.status;
+        // Location snapshots are resolver-owned. Never accept client snapshots as authority.
+        const requestedLocationId = updateData.locationId;
+        delete updateData.location;
+        delete updateData.locationDetail;
+        delete updateData.building;
 
-        // Auto-update status if location is present and status is not protected
-        // We PROTECT 'assigned' and 'maintenance' statuses from being overwritten by location changes
-        const currentStatus = updateData.status || existingAsset.status;
-        const statusProtected = ['assigned', 'maintenance', 'retired', 'disposed', 'request maintenance'].includes(currentStatus);
+        const existingLocationId = existingAsset.locationId?.toString() || null;
+        const requestedLocationIdString = requestedLocationId?.toString() || null;
+        if (requestedLocationId !== undefined && !requestedLocationIdString) {
+            return res.status(400).json({ message: 'locationId cannot be removed without an explicit relocation rule' });
+        }
 
-        let resolvedLocationId: string | null = existingAsset.locationId?.toString() || null;
-
-        if (updateData.locationId !== undefined) {
-            if (updateData.locationId === null || updateData.locationId === "null" || updateData.locationId === "") {
-                // User explicitly selected Auto (Warehouse) — find best matching warehouse
-                const { Location } = await import('../models/location.model.js');
-                let warehouse = null;
-
-                // Try 1: Match department + branch
-                if (existingAsset.departmentId) {
-                    warehouse = await Location.findOne({
-                        departmentId: existingAsset.departmentId,
-                        isWarehouse: true,
-                        branchId: existingAsset.branchId
-                    });
-                }
-
-                // Try 2: Match branch only
-                if (!warehouse && existingAsset.branchId) {
-                    warehouse = await Location.findOne({
-                        branchId: existingAsset.branchId,
-                        isWarehouse: true
-                    });
-                }
-
-                // Try 3: Any warehouse
-                if (!warehouse) {
-                    warehouse = await Location.findOne({ isWarehouse: true });
-                }
-
-                // Try 4: Match by type/name containing 'warehouse' or 'gudang'
-                if (!warehouse) {
-                    warehouse = await Location.findOne({
-                        $or: [
-                            { type: { $regex: /warehouse|gudang/i } },
-                            { name: { $regex: /warehouse|gudang/i } }
-                        ]
-                    });
-                }
-
-                if (warehouse) {
-                    resolvedLocationId = warehouse._id.toString();
-                } else {
-                    resolvedLocationId = null;
-                }
-                updateData.locationId = resolvedLocationId;
-            } else {
-                resolvedLocationId = updateData.locationId;
+        const locationChanged = requestedLocationIdString !== null && requestedLocationIdString !== existingLocationId;
+        if (locationChanged) {
+            const activeAssignment = await Assignment.findOne(activeAssignmentFilter(existingAsset._id));
+            if (activeAssignment) {
+                return res.status(409).json({ message: 'Asset with an active assignment cannot be moved' });
             }
         }
 
+        const resolvedLocationId = requestedLocationIdString || existingLocationId;
         if (resolvedLocationId) {
-            const { Location } = await import('../models/location.model.js');
-            const targetLocation = await Location.findById(resolvedLocationId);
-            if (targetLocation) {
-                updateData.location = targetLocation.name;
-                // Only auto-update status if it wasn't explicitly changed by user AND isn't protected
-                if (!statusProtected && !statusExplicitlyChanged) {
-                    if (!targetLocation.isWarehouse) {
-                        updateData.status = 'in_use';
-                    } else {
-                        updateData.status = 'active';
-                    }
-                }
-                
-                // Resolve building name
-                updateData.building = await resolveBuilding(resolvedLocationId);
+            const resolvedLocation = await resolveLocationSnapshot(resolvedLocationId, {
+                context: locationChanged ? 'new-placement' : 'existing-reference'
+            });
+            const locationFields = {
+                locationId: resolvedLocation.locationId,
+                location: resolvedLocation.location,
+                locationDetail: resolvedLocation.locationDetail,
+                building: resolvedLocation.building
+            };
+            const targetLocation = await Location.findById(resolvedLocation.locationId);
+            const branchId = req.user.role === 'superuser'
+                ? (updateData.branchId || existingAsset.branchId || (req.user as any).branchId)
+                : (req.user as any).branchId;
+            if (
+                targetLocation?.branchId &&
+                branchId &&
+                targetLocation.branchId.toString() !== branchId.toString()
+            ) {
+                return res.status(403).json({ message: 'Selected location belongs to another branch' });
+            }
+            Object.assign(updateData, locationFields);
+            if (!req.body.status && !['assigned', 'maintenance', 'retired', 'disposed', 'request maintenance'].includes(existingAsset.status)) {
+                updateData.status = targetLocation?.isWarehouse ? 'storage' : 'in_use';
             }
         }
 

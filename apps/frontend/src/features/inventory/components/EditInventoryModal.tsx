@@ -70,7 +70,7 @@ export function EditInventoryModal({ isOpen, onClose, onUpdate, asset }: EditInv
 
     const { activeBranchId } = useAppStore();
 
-    const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<InventoryFormInputs>();
+    const { register, handleSubmit, reset, setValue, setError, watch, formState: { errors } } = useForm<InventoryFormInputs>();
 
     const selectedDepartmentId = watch('departmentId');
     const isContainerChecked = watch('isContainer');
@@ -229,8 +229,12 @@ export function EditInventoryModal({ isOpen, onClose, onUpdate, asset }: EditInv
     const onSubmit = async (data: InventoryFormInputs) => {
         if (!asset) return;
 
+        if (!data.locationId) {
+            setError('locationId', { type: 'required', message: 'An existing Asset Location cannot be cleared' });
+            return;
+        }
+
         const selectedDept = departments.find(d => d._id === data.departmentId);
-        const selectedLoc = locations.find(l => l._id === data.locationId);
 
         try {
             setIsUploading(true);
@@ -248,16 +252,13 @@ export function EditInventoryModal({ isOpen, onClose, onUpdate, asset }: EditInv
                 };
             }
 
-            const locationId = data.locationId || null;
-            // If user picked a specific location, send its name; otherwise omit so backend resolves it
-            const locationName = selectedLoc ? selectedLoc.name : undefined;
+            const locationId = data.locationId;
 
             const payload: any = {
                 ...data,
                 alias: data.alias || undefined,
                 departmentId: (data.departmentId || null) as any, // Convert empty string to null for Mongoose
                 locationId: locationId as any,
-                locationDetail: data.locationDetail,
                 parentAssetId: (data.parentAssetId || null) as any, // Convert empty string to null for Mongoose
                 department: selectedDept?.name || asset.department,
                 value: isNaN(Number(data.value)) ? asset.value : Number(data.value),
@@ -265,19 +266,6 @@ export function EditInventoryModal({ isOpen, onClose, onUpdate, asset }: EditInv
                 totalSlots: data.isContainer ? parseInt(data.totalSlots, 10) : 0,
             };
 
-            // Only send location string if user explicitly picked a location (not Auto)
-            if (locationName) {
-                payload.location = locationName;
-            } else {
-                // Remove location so backend can set it from warehouse lookup
-                delete payload.location;
-            }
-
-            // Only remove status for "Auto (Gudang/Warehouse)" to allow backend auto-assignment.
-            // If user picked a specific location OR explicitly changed status, we want to keep it.
-            if (!locationId) {
-                delete payload.status;
-            }
 
             onUpdate(asset.id || asset._id, {
                 ...payload,
@@ -422,13 +410,13 @@ export function EditInventoryModal({ isOpen, onClose, onUpdate, asset }: EditInv
 
                                             <div>
                                                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                                    Location (Optional)
+                                                    Location (Required)
                                                 </label>
                                                 <select
-                                                    {...register('locationId')}
+                                                    {...register('locationId', { required: 'An existing Asset Location cannot be cleared' })}
                                                     className="w-full rounded-lg border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:ring-primary focus:border-primary"
                                                 >
-                                                    <option value="">Auto (Gudang/Warehouse)</option>
+                                                    <option value="">Select a Location</option>
                                                     {locations
                                                         .filter(loc => (activeBranchId === 'ALL' || loc.branchId === activeBranchId))
                                                         .filter(loc => !selectedDepartmentId || loc.departmentId?._id === selectedDepartmentId || loc.departmentId === selectedDepartmentId || !loc.departmentId)
@@ -438,7 +426,7 @@ export function EditInventoryModal({ isOpen, onClose, onUpdate, asset }: EditInv
                                                             return <option key={loc._id} value={loc._id}>{displayName}</option>
                                                         })}
                                                 </select>
-                                                <p className="text-[10px] text-slate-400 mt-1">Leave empty to auto-assign to Warehouse.</p>
+                                                {errors.locationId && <span className="text-xs text-red-500 mt-1">{errors.locationId.message}</span>}
                                             </div>
 
                                             <div>

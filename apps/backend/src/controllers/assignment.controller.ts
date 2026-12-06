@@ -4,7 +4,9 @@ import { Asset } from '../models/asset.model.js';
 import { AssetHistory } from '../models/assetHistory.model.js';
 import { User } from '../models/user.model.js';
 import { recordAuditLog } from '../utils/logger.js';
-import { resolveLocationFields } from '../utils/locationSync.js';
+import { resolveLocationFields, resolveLocationSnapshot } from '../utils/locationSync.js';
+import { activeAssignmentFilter } from '../utils/assignmentStatus.js';
+import { resolveDepartmentWarehouse } from '../utils/warehouseResolution.js';
 
 export const createAssignment = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -48,23 +50,11 @@ export const createAssignment = async (req: Request, res: Response, next: NextFu
         const finalUserId = userId || undefined;
 
         // Check if asset is already assigned (exclude deleted)
-        const activeAssignment = await Assignment.findOne({
-            assetId,
-            status: { $in: ['assigned', 'maintenance'] },
-            isDeleted: { $ne: true }
-        });
+        const activeAssignment = await Assignment.findOne(activeAssignmentFilter(assetId));
 
         if (activeAssignment) {
-            const asset = await Asset.findById(assetId);
-            // If asset status is actually available, the assignment record is stale/inconsistent
-            if (asset && ['active', 'storage', 'available'].includes(asset.status)) {
-                activeAssignment.status = 'returned';
-                activeAssignment.notes = (activeAssignment.notes || '') + ' [Auto-closed due to re-assignment of available asset]';
-                await activeAssignment.save();
-            } else {
-                res.status(400);
-                throw new Error('Asset is already assigned');
-            }
+            res.status(400);
+            throw new Error('Asset is already assigned');
         }
 
         const assignment = await Assignment.create({
@@ -132,29 +122,49 @@ export const returnAsset = async (req: Request, res: Response, next: NextFunctio
             throw new Error('Asset is already returned');
         }
 
+        const asset = await Asset.findById(assignment.assetId);
+        if (!asset) {
+            res.status(404);
+            throw new Error('Asset not found');
+        }
+
+        // Resolve the only permitted return destination before changing either record.
+        const warehouse = await resolveDepartmentWarehouse({
+            branchId: asset.branchId,
+            departmentId: asset.departmentId
+        });
+        const resolvedWarehouse = await resolveLocationSnapshot(warehouse._id, {
+            context: 'new-placement'
+        });
+        const locationFields = {
+            locationId: resolvedWarehouse.locationId,
+            location: resolvedWarehouse.location,
+            locationDetail: resolvedWarehouse.locationDetail,
+            building: resolvedWarehouse.building
+        };
+
         assignment.status = 'returned';
         assignment.returnedDate = returnedDate || new Date();
         if (notes) assignment.notes = notes;
-
         await assignment.save();
 
-        // Update Asset status back to active
-        // Assuming assetId is populated or we fetch it. Assignment model has assetId.
-        // If not populated, it's an ObjectId.
-        // Update Asset status back to active ONLY if not in maintenance
-        const asset = await Asset.findById(assignment.assetId);
-        if (asset && asset.status !== 'maintenance' && asset.status !== 'request maintenance') {
-            await Asset.findByIdAndUpdate(assignment.assetId, { status: 'active' });
-
-            await AssetHistory.create({
-                assetId: assignment.assetId,
-                action: 'RETURN',
-                userId: req.user?._id,
-                notes: `Returned from ${assignment.assignedTo || 'user'}`,
-                referenceType: 'Assignment',
-                referenceId: assignment._id
-            });
+        // Update Asset status and complete location tuple. The warehouse resolution above
+        // guarantees that a failed return leaves the Asset location unchanged.
+        const assetUpdate: any = { ...locationFields };
+        if (asset.status !== 'maintenance' && asset.status !== 'request maintenance') {
+            assetUpdate.status = 'active';
         }
+        await Asset.findByIdAndUpdate(assignment.assetId, assetUpdate);
+
+        await AssetHistory.create({
+            assetId: assignment.assetId,
+            action: 'RETURN',
+            userId: req.user?._id,
+            toLocation: resolvedWarehouse.locationId,
+            notes: `Returned from ${assignment.assignedTo || 'user'} to ${resolvedWarehouse.location}`,
+            referenceType: 'Assignment',
+            referenceId: assignment._id
+        });
 
         // Record Audit Log
         await recordAuditLog({
@@ -336,9 +346,8 @@ export const bulkUpdateRecipient = async (req: Request, res: Response, next: Nex
 
         // Find all active assignments for this user
         const assignments = await Assignment.find({
-            assignedTo: currentName,
-            status: 'assigned',
-            isDeleted: { $ne: true }
+            ...activeAssignmentFilter(),
+            assignedTo: currentName
         });
 
         if (assignments.length === 0) {

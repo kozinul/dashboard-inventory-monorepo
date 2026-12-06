@@ -127,8 +127,12 @@ export function AddInventoryModal({ isOpen, onClose, onAdd }: AddInventoryModalP
     };
 
     const onSubmit = async (data: InventoryFormInputs) => {
+        if (!data.locationId) {
+            setValue('locationId', '', { shouldValidate: true });
+            return;
+        }
+
         const selectedDept = departments.find(d => d._id === data.departmentId);
-        const selectedLoc = locations.find(l => l._id === data.locationId);
 
         try {
             setIsUploading(true);
@@ -158,9 +162,7 @@ export function AddInventoryModal({ isOpen, onClose, onAdd }: AddInventoryModalP
                 serial: data.serial,
                 departmentId: data.departmentId,
                 department: selectedDept?.name || 'Unknown',
-                locationId: data.locationId || undefined,
-                location: selectedLoc?.name || undefined,
-                locationDetail: data.locationDetail,
+                locationId: data.locationId,
                 status: data.status,
                 requiresExternalService: data.requiresExternalService,
                 isContainer: data.isContainer,
@@ -324,13 +326,13 @@ export function AddInventoryModal({ isOpen, onClose, onAdd }: AddInventoryModalP
 
                                             <div>
                                                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                                    Location (Optional)
+                                                    Location (Required)
                                                 </label>
                                                 <select
-                                                    {...register('locationId')}
+                                                    {...register('locationId', { required: 'Please select a Location before creating the asset' })}
                                                     className="w-full rounded-lg border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:ring-primary focus:border-primary disabled:opacity-50"
                                                 >
-                                                    <option value="">Auto (Gudang/Warehouse)</option>
+                                                    <option value="">Select a Location</option>
                                                     {locations
                                                         .filter(loc => (activeBranchId === 'ALL' || loc.branchId === activeBranchId))
                                                         .filter(loc => !selectedDepartmentId || loc.departmentId?._id === selectedDepartmentId || loc.departmentId === selectedDepartmentId || !loc.departmentId)
@@ -340,7 +342,7 @@ export function AddInventoryModal({ isOpen, onClose, onAdd }: AddInventoryModalP
                                                             return <option key={loc._id} value={loc._id}>{displayName}</option>
                                                         })}
                                                 </select>
-                                                <p className="text-[10px] text-slate-400 mt-1">Leave empty to auto-assign to Warehouse.</p>
+                                                {errors.locationId && <span className="text-xs text-red-500 mt-1">{errors.locationId.message}</span>}
                                             </div>
 
                                             <div>
