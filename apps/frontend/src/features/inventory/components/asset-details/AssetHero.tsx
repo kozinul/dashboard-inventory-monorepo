@@ -2,6 +2,7 @@ import { ShareIcon, MapPinIcon, QrCodeIcon } from "@heroicons/react/24/outline";
 import { Asset } from "@/services/assetService";
 import { formatIDR } from "@/utils/currency";
 import QRCode from 'qrcode';
+import JsBarcode from 'jsbarcode';
 import Swal from 'sweetalert2';
 import { getImageUrl } from '@/utils/imageUtils';
 
@@ -38,25 +39,36 @@ export function AssetHero({ asset, onEdit, currentLocation }: AssetHeroProps) {
             const qrData = `${window.location.origin}/inventory/asset-details/${asset.id || asset._id}`;
             const qrDataUrl = await QRCode.toDataURL(qrData, { width: 300, margin: 2 });
 
+            // Generate Barcode
+            const canvas = document.createElement('canvas');
+            JsBarcode(canvas, asset.serial || asset.name, {
+                format: "CODE128",
+                width: 2,
+                height: 40,
+                displayValue: true
+            });
+            const barcodeDataUrl = canvas.toDataURL('image/png');
+
             Swal.fire({
                 title: 'Asset Label',
                 html: `
-                    <div class="flex flex-col items-center">
-                        <img src="${qrDataUrl}" alt="QR Code" class="mb-4 border border-slate-200 rounded-lg p-2" />
-                        <p class="font-bold text-lg">${asset.name}</p>
-                        <p class="font-mono text-slate-500 text-sm">${asset.serial}</p>
-                        <p class="text-xs text-slate-400 mt-2">${asset.id || asset._id}</p>
+                    <div class="flex flex-col items-center space-y-3">
+                        <img src="${qrDataUrl}" alt="QR Code" class="border border-slate-200 rounded-lg p-2 w-40 h-40 object-contain" />
+                        <img src="${barcodeDataUrl}" alt="Barcode" class="border border-slate-200 rounded-lg p-2 max-w-full" />
+                        <div class="text-center">
+                            <p class="font-bold text-base">${asset.name}</p>
+                            <p class="font-mono text-slate-500 text-xs">${asset.serial || '-'}</p>
+                        </div>
                     </div>
                 `,
                 showCloseButton: true,
                 showConfirmButton: true,
-                confirmButtonText: 'Download',
+                confirmButtonText: 'Download QR',
                 confirmButtonColor: '#6366F1',
                 showCancelButton: true,
                 cancelButtonText: 'Close',
             }).then((result) => {
                 if (result.isConfirmed) {
-                    // Download Logic
                     const link = document.createElement('a');
                     link.download = `label-${asset.serial || asset.name}.png`;
                     link.href = qrDataUrl;
@@ -66,8 +78,8 @@ export function AssetHero({ asset, onEdit, currentLocation }: AssetHeroProps) {
                 }
             });
         } catch (error) {
-            console.error('QR Generation Failed', error);
-            Swal.fire('Error', 'Failed to generate QR Code', 'error');
+            console.error('Label Generation Failed', error);
+            Swal.fire('Error', 'Failed to generate Asset Label', 'error');
         }
     };
 

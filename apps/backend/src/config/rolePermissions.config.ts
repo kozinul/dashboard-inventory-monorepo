@@ -92,6 +92,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Permission[]> = {
         actions: fullAccess()
     })),
 
+    master_admin: RESOURCES.map(resource => ({
+        resource,
+        actions: resource === 'branches' ? viewOnly() : fullAccess()
+    })),
+
     system_admin: RESOURCES.map(resource => ({
         resource,
         actions: fullAccess()
