@@ -24,9 +24,6 @@ export const createRental = async (req: Request, res: Response, next: NextFuncti
         const locationFields = req.body.locationId
             ? await resolveLocationFields(req.body.locationId)
             : null;
-        if (req.body.locationId && !locationFields) {
-            return res.status(400).json({ message: 'Selected location not found' });
-        }
 
         const rental = new Rental({
             ...req.body,
@@ -160,9 +157,6 @@ export const updateRental = async (req: Request, res: Response, next: NextFuncti
                 return res.status(400).json({ message: 'A location is required when provided' });
             }
             const locationFields = await resolveLocationFields(updateData.locationId);
-            if (!locationFields) {
-                return res.status(400).json({ message: 'Selected location not found' });
-            }
             Object.assign(updateData, locationFields);
             await Asset.findByIdAndUpdate(existingRental.assetId, locationFields);
         }

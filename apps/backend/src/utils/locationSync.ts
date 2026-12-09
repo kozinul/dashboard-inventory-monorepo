@@ -109,10 +109,10 @@ export async function resolveLocationSnapshot(
     }
 
     const selectedType = selected.type || '';
-    if (options.requireRoom && selectedType.toLowerCase() !== 'room') {
+    if (options.requireRoom && !['room', 'office'].includes(selectedType.toLowerCase())) {
         throw new LocationResolutionError(
             'LOCATION_TYPE_INVALID',
-            `Location '${selected.name}' must be a Room`,
+            `Location '${selected.name}' must be a Room or Office`,
             400,
             id
         );
@@ -188,22 +188,17 @@ export async function resolveLocationSnapshot(
 export async function resolveLocationFields(
     locationId: LocationIdInput,
     requireRoom = false
-): Promise<SyncedLocationFields | null> {
-    try {
-        const resolved = await resolveLocationSnapshot(locationId, {
-            requireRoom,
-            context: 'existing-reference'
-        });
+): Promise<SyncedLocationFields> {
+    const resolved = await resolveLocationSnapshot(locationId, {
+        requireRoom,
+        context: 'existing-reference'
+    });
 
-        return {
-            locationId: resolved.locationId,
-            location: resolved.location,
-            locationDetail: resolved.locationDetail,
-            building: resolved.building
-        };
-    } catch (error) {
-        if (error instanceof LocationResolutionError) return null;
-        throw error;
-    }
+    return {
+        locationId: resolved.locationId,
+        location: resolved.location,
+        locationDetail: resolved.locationDetail,
+        building: resolved.building
+    };
 }
 

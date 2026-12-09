@@ -13,7 +13,7 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
         return;
     }
 
-    const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+    const statusCode = err.statusCode || (res.statusCode === 200 ? 500 : res.statusCode);
 
     // Log to file
     const logPath = path.join(process.cwd(), 'error.log');

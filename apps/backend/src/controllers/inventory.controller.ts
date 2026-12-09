@@ -27,8 +27,8 @@ export const getAssets = async (req: Request, res: Response, next: NextFunction)
         }
 
         // Filter by branch
-        // Only superuser can see all branches
-        if (req.user.role === 'superuser') {
+        // Only superuser and system_admin can see all branches
+        if (req.user.role === 'superuser' || req.user.role === 'system_admin') {
             if (req.query.branchId && req.query.branchId !== 'ALL') {
                 filters.branchId = req.query.branchId;
             }
@@ -49,7 +49,7 @@ export const getAssets = async (req: Request, res: Response, next: NextFunction)
         if (req.query.locationId) filters.locationId = new mongoose.Types.ObjectId(req.query.locationId as string);
 
         // RBAC / Branch & Department Filtering
-        if (req.user && req.user.role !== 'superuser') {
+        if (req.user && req.user.role !== 'superuser' && req.user.role !== 'system_admin') {
             const userBranchId = (req.user as any).branchId;
 
             // Force branch filter for all non-superuser roles
@@ -161,7 +161,7 @@ export const getAssetById = async (req: Request, res: Response, next: NextFuncti
         }
 
         // RBAC: Check if user can access this asset (Branch + Department)
-        if (req.user && req.user.role !== 'superuser') {
+        if (req.user && req.user.role !== 'superuser' && req.user.role !== 'system_admin') {
             const userBranchId = (req.user as any).branchId?.toString() || (req.user as any).branchId;
             const assetBranchId = asset.branchId?.toString() || asset.branchId;
 
@@ -243,10 +243,10 @@ export const createAsset = async (req: Request, res: Response, next: NextFunctio
         }
 
         const { location: _location, locationDetail: _locationDetail, building: _building, ...assetBody } = req.body;
-        const branchId = req.user.role === 'superuser'
+        const branchId = (req.user.role === 'superuser' || req.user.role === 'system_admin')
             ? (req.body.branchId || (req.user as any).branchId)
             : (req.user as any).branchId;
-        const departmentId = req.user.role === 'superuser'
+        const departmentId = (req.user.role === 'superuser' || req.user.role === 'system_admin')
             ? (assetBody.departmentId || (req.user as any).departmentId)
             : (req.user as any).departmentId;
 
@@ -352,8 +352,8 @@ export const updateAsset = async (req: Request, res: Response, next: NextFunctio
         }
 
         const updateData = { ...req.body };
-        // Only superuser can change branchId
-        if (req.user.role === 'superuser' && req.body.branchId) {
+        // Only superuser and system_admin can change branchId
+        if ((req.user.role === 'superuser' || req.user.role === 'system_admin') && req.body.branchId) {
             updateData.branchId = req.body.branchId;
         } else {
             delete updateData.branchId;
@@ -405,7 +405,7 @@ export const updateAsset = async (req: Request, res: Response, next: NextFunctio
                 building: resolvedLocation.building
             };
             const targetLocation = await Location.findById(resolvedLocation.locationId);
-            const branchId = req.user.role === 'superuser'
+            const branchId = (req.user.role === 'superuser' || req.user.role === 'system_admin')
                 ? (updateData.branchId || existingAsset.branchId || (req.user as any).branchId)
                 : (req.user as any).branchId;
             if (
@@ -574,7 +574,7 @@ export const getInventoryStats = async (req: Request, res: Response, next: NextF
         const filter: any = {};
 
         // Filter by branch
-        if (req.user.role === 'superuser') {
+        if (req.user.role === 'superuser' || req.user.role === 'system_admin') {
             if (req.query.branchId && req.query.branchId !== 'ALL') {
                 filter.branchId = req.query.branchId;
             }
@@ -681,16 +681,14 @@ export const getAvailableAssetsForEvent = async (req: Request, res: Response, ne
         };
 
         // Enforce branch and department filtering
-        if (req.user && req.user.role !== 'superuser') {
+        if (req.user && req.user.role !== 'superuser' && req.user.role !== 'system_admin') {
             query.branchId = (req.user as any).branchId;
-            if (req.user.role !== 'system_admin') {
-                if (req.user.departmentId) {
-                    query.departmentId = req.user.departmentId;
-                } else if (departmentId) {
-                    query.departmentId = departmentId;
-                }
+            if (req.user.departmentId) {
+                query.departmentId = req.user.departmentId;
+            } else if (departmentId) {
+                query.departmentId = departmentId;
             }
-        } else if (req.user && req.user.role === 'superuser') {
+        } else if (req.user && (req.user.role === 'superuser' || req.user.role === 'system_admin')) {
             if (req.query.branchId && req.query.branchId !== 'ALL') {
                 query.branchId = req.query.branchId;
             }

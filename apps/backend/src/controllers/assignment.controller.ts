@@ -4,7 +4,7 @@ import { Asset } from '../models/asset.model.js';
 import { AssetHistory } from '../models/assetHistory.model.js';
 import { User } from '../models/user.model.js';
 import { recordAuditLog } from '../utils/logger.js';
-import { resolveLocationFields, resolveLocationSnapshot } from '../utils/locationSync.js';
+import { resolveLocationFields, resolveLocationSnapshot, SyncedLocationFields } from '../utils/locationSync.js';
 import { activeAssignmentFilter } from '../utils/assignmentStatus.js';
 import { resolveDepartmentWarehouse } from '../utils/warehouseResolution.js';
 
@@ -41,10 +41,6 @@ export const createAssignment = async (req: Request, res: Response, next: NextFu
             throw new Error('A Room location is required for an assignment');
         }
         const locationFields = await resolveLocationFields(locationId, true);
-        if (!locationFields) {
-            res.status(400);
-            throw new Error('Selected location not found');
-        }
 
         // Sanitize userId
         const finalUserId = userId || undefined;
@@ -230,7 +226,7 @@ export const getAllAssignments = async (req: Request, res: Response, next: NextF
     try {
         const filter: any = { isDeleted: { $ne: true } };
 
-        if (req.user && req.user.role !== 'superuser') {
+        if (req.user && req.user.role !== 'superuser' && req.user.role !== 'system_admin') {
             filter.branchId = (req.user as any).branchId;
         }
 
@@ -316,10 +312,6 @@ export const updateAssignment = async (req: Request, res: Response, next: NextFu
                 throw new Error('A Room location is required for an assignment');
             }
             const locationFields = await resolveLocationFields(locationId, true);
-            if (!locationFields) {
-                res.status(400);
-                throw new Error('Selected location not found');
-            }
             Object.assign(assignment, locationFields);
             await Asset.findByIdAndUpdate(assignment.assetId, locationFields);
         }
@@ -355,17 +347,13 @@ export const bulkUpdateRecipient = async (req: Request, res: Response, next: Nex
             throw new Error('No active assignments found for this recipient');
         }
 
-        let locationFields: Awaited<ReturnType<typeof resolveLocationFields>> = null;
+        let locationFields: SyncedLocationFields | null = null;
         if (newLocationId !== undefined) {
             if (!newLocationId) {
                 res.status(400);
                 throw new Error('A Room location is required for an assignment');
             }
             locationFields = await resolveLocationFields(newLocationId, true);
-            if (!locationFields) {
-                res.status(400);
-                throw new Error('Selected location not found');
-            }
         }
 
         // Update loop

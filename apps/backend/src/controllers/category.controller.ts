@@ -7,7 +7,7 @@ export const getCategories = async (req: Request, res: Response, next: NextFunct
         // Build filter based on user role and branch
         const filter: any = {};
 
-        if (req.user && req.user.role !== 'superuser') {
+        if (req.user && req.user.role !== 'superuser' && req.user.role !== 'system_admin') {
             const userBranchId = (req.user as any).branchId;
             if (userBranchId) {
                 filter.$or = [
