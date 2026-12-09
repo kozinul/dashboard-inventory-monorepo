@@ -50,31 +50,74 @@ export function AssetHero({ asset, onEdit, currentLocation }: AssetHeroProps) {
             const barcodeDataUrl = canvas.toDataURL('image/png');
 
             Swal.fire({
-                title: 'Asset Label',
+                title: 'Asset Label / QR & Barcode',
                 html: `
-                    <div class="flex flex-col items-center space-y-3">
-                        <img src="${qrDataUrl}" alt="QR Code" class="border border-slate-200 rounded-lg p-2 w-40 h-40 object-contain" />
-                        <img src="${barcodeDataUrl}" alt="Barcode" class="border border-slate-200 rounded-lg p-2 max-w-full" />
-                        <div class="text-center">
-                            <p class="font-bold text-base">${asset.name}</p>
-                            <p class="font-mono text-slate-500 text-xs">${asset.serial || '-'}</p>
+                    <div class="flex flex-col items-center space-y-4">
+                        <div class="flex flex-col items-center p-3 border border-slate-200 dark:border-slate-700 rounded-lg w-full">
+                            <span class="text-xs font-semibold mb-2 text-slate-500">QR CODE</span>
+                            <img id="swal-qr-img" src="${qrDataUrl}" alt="QR Code" class="w-36 h-36 object-contain mb-2" />
+                            <div class="flex gap-2">
+                                <button id="btn-download-qr" type="button" class="px-3 py-1 bg-indigo-600 text-white rounded text-xs font-medium hover:bg-indigo-700">Download QR</button>
+                                <button id="btn-print-qr" type="button" class="px-3 py-1 bg-slate-600 text-white rounded text-xs font-medium hover:bg-slate-700">Print QR</button>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col items-center p-3 border border-slate-200 dark:border-slate-700 rounded-lg w-full">
+                            <span class="text-xs font-semibold mb-2 text-slate-500">BARCODE</span>
+                            <img id="swal-barcode-img" src="${barcodeDataUrl}" alt="Barcode" class="max-h-16 object-contain mb-2" />
+                            <div class="text-xs font-mono text-slate-500 mb-2">${asset.serial || asset.name}</div>
+                            <div class="flex gap-2">
+                                <button id="btn-download-barcode" type="button" class="px-3 py-1 bg-indigo-600 text-white rounded text-xs font-medium hover:bg-indigo-700">Download Barcode</button>
+                                <button id="btn-print-barcode" type="button" class="px-3 py-1 bg-slate-600 text-white rounded text-xs font-medium hover:bg-slate-700">Print Barcode</button>
+                            </div>
                         </div>
                     </div>
                 `,
                 showCloseButton: true,
-                showConfirmButton: true,
-                confirmButtonText: 'Download QR',
-                confirmButtonColor: '#6366F1',
-                showCancelButton: true,
-                cancelButtonText: 'Close',
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    const link = document.createElement('a');
-                    link.download = `label-${asset.serial || asset.name}.png`;
-                    link.href = qrDataUrl;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
+                showConfirmButton: false,
+                didOpen: () => {
+                    const downloadFile = (url: string, filename: string) => {
+                        const link = document.createElement('a');
+                        link.download = filename;
+                        link.href = url;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                    };
+
+                    const printImage = (url: string, title: string) => {
+                        const win = window.open('', '_blank');
+                        if (win) {
+                            win.document.write(`
+                                <html>
+                                    <head><title>${title}</title></head>
+                                    <body style="text-align: center; padding-top: 40px; font-family: sans-serif;">
+                                        <h2>${asset.name}</h2>
+                                        <p><b>Serial/Code:</b> ${asset.serial || asset.name}</p>
+                                        <img src="${url}" style="max-width: 300px; margin: 20px auto; display: block;" />
+                                        <script>
+                                            window.onload = function() { window.print(); window.close(); }
+                                        </script>
+                                    </body>
+                                </html>
+                            `);
+                            win.document.close();
+                        }
+                    };
+
+                    document.getElementById('btn-download-qr')?.addEventListener('click', () => {
+                        downloadFile(qrDataUrl, `qr-${asset.serial || asset.name}.png`);
+                    });
+                    document.getElementById('btn-print-qr')?.addEventListener('click', () => {
+                        printImage(qrDataUrl, 'QR Code - ' + asset.name);
+                    });
+
+                    document.getElementById('btn-download-barcode')?.addEventListener('click', () => {
+                        downloadFile(barcodeDataUrl, `barcode-${asset.serial || asset.name}.png`);
+                    });
+                    document.getElementById('btn-print-barcode')?.addEventListener('click', () => {
+                        printImage(barcodeDataUrl, 'Barcode - ' + asset.name);
+                    });
                 }
             });
         } catch (error) {
