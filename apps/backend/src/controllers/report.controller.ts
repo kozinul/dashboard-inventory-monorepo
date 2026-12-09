@@ -184,13 +184,18 @@ export const getSupplyMutationReport = async (req: Request, res: Response, next:
             })
                 .sort({ createdAt: -1 })
                 .populate('assetId', 'name serial alias')
-                .populate('userId', 'name');
+                .populate('userId', 'name')
+                .populate('fromLocation', 'name')
+                .populate('toLocation', 'name');
 
             for (const ah of assetHistoryRecords) {
                 const ass = ah.assetId as any;
                 const key = `ahistory_${ah._id}`;
                 if (seenKeys.has(key)) continue;
                 seenKeys.add(key);
+
+                const fromLoc = ah.fromLocation as any;
+                const toLoc = ah.toLocation as any;
 
                 assetRows.push({
                     _id: key,
@@ -200,8 +205,8 @@ export const getSupplyMutationReport = async (req: Request, res: Response, next:
                     itemType: 'Asset',
                     serial: ass?.serial || '-',
                     action: ah.action,
-                    fromLocation: null,
-                    toLocation: null,
+                    fromLocation: fromLoc?.name || null,
+                    toLocation: toLoc?.name || null,
                     userName: (ah.userId as any)?.name || 'System',
                     notes: ah.notes || '',
                     referenceType: ah.referenceType || null,
