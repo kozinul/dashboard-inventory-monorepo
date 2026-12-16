@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { User } from '../models/user.model.js';
 import { CreateUserSchema } from '@dashboard/schemas'; // Assuming this export exists or we fix it to allow import
 // If @dashboard/schemas is not linked yet, this might fail in strict compilation, but code is correct.
+import { revokeSessions } from '../services/telegramSession.service.js';
 
 export const getTechnicians = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -146,6 +147,11 @@ export const updateUser = async (req: Request, res: Response, next: NextFunction
             delete req.body.branchId;
         }
 
+        // Capture pre-update active state for the session-revocation hook
+        // below (a deactivation transition must revoke live Telegram
+        // session assertions; no status change = no redundant revocation).
+        const wasActive = user.status === 'Active' && user.isActive !== false;
+
         user.name = req.body.name || user.name;
         user.email = req.body.email || user.email;
         user.department = req.body.department || user.department;
@@ -166,6 +172,14 @@ export const updateUser = async (req: Request, res: Response, next: NextFunction
         }
 
         const updatedUser = await user.save();
+
+        // Deactivation hook: when the account transitions out of the active
+        // state, immediately revoke every unrevoked Telegram session
+        // assertion (design §5 threat table). Marking, never deleting.
+        const isNowActive = updatedUser.status === 'Active' && updatedUser.isActive !== false;
+        if (wasActive && !isNowActive) {
+            await revokeSessions({ userId: user._id, reason: 'user_deactivated' });
+        }
 
         // Return user without password
         res.json({
@@ -231,6 +245,12 @@ export const deleteUser = async (req: Request, res: Response, next: NextFunction
                 }
             }
         }
+
+        // Hard delete: first revoke every unrevoked Telegram session
+        // assertion for the user (audit records retained; the user doc is
+        // gone, so any presented assertion would fail the live lookup
+        // regardless — this closes the window deterministically).
+        await revokeSessions({ userId: user._id, reason: 'user_deleted' });
 
         await user.deleteOne();
 

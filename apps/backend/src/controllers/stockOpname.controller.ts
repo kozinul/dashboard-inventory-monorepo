@@ -10,34 +10,40 @@ import { recordAuditLog } from '../utils/logger.js';
 import * as XLSX from 'xlsx';
 
 // 1. Create SO Campaign
+export const createStockOpnameInternal = async (user: any, body: any, evidence?: any) => {
+    const { title, locationId, departmentId, type, notes } = body;
+    const branchId = user.branchId || body.branchId;
+
+    const so = new StockOpname({
+        title,
+        branchId,
+        locationId,
+        departmentId,
+        type: type || 'SUPPLY',
+        status: 'DRAFT',
+        notes,
+        createdBy: user._id,
+        operationEvidence: evidence
+    });
+
+    await so.save();
+
+    await recordAuditLog({
+        userId: user._id,
+        action: 'create',
+        resourceType: 'StockOpname',
+        resourceId: so._id.toString(),
+        resourceName: title,
+        details: `Created Draft Stock Opname: ${title}`,
+        branchId: branchId?.toString()
+    });
+
+    return so;
+};
+
 export const createStockOpname = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const { title, locationId, departmentId, type, notes } = req.body;
-        const branchId = (req.user as any).branchId || req.body.branchId;
-
-        const so = new StockOpname({
-            title,
-            branchId,
-            locationId,
-            departmentId,
-            type: type || 'SUPPLY',
-            status: 'DRAFT',
-            notes,
-            createdBy: req.user._id
-        });
-
-        await so.save();
-
-        await recordAuditLog({
-            userId: req.user._id,
-            action: 'create',
-            resourceType: 'StockOpname',
-            resourceId: so._id.toString(),
-            resourceName: title,
-            details: `Created Draft Stock Opname: ${title}`,
-            branchId: branchId?.toString()
-        });
-
+        const so = await createStockOpnameInternal(req.user, req.body);
         res.status(201).json(so);
     } catch (error) {
         next(error);

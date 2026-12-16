@@ -126,6 +126,17 @@ const maintenanceRecordSchema = new mongoose.Schema({
         changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         changedAt: { type: Date, default: Date.now },
         notes: String
+    }],
+    /**
+     * B2 operationEvidence (design R8 §5.3): bounded correlation proof written
+     * ATOMICALLY with the business update via $push/$sort/$slice (default
+     * slice 8, §9.10). Retention is by size, not age (no TTL).
+     */
+    operationEvidence: [{
+        ref: { type: String },          // operationRef = sha256(operationId + "|" + stepId)
+        jti: { type: String },          // IHT jti that authorized the operation
+        stepId: { type: String },
+        at: { type: Date, default: Date.now }
     }]
 }, {
     timestamps: true

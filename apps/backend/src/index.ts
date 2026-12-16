@@ -21,14 +21,47 @@ app.use(cors({
     credentials: true
 }));
 app.use(morgan('dev'));
-app.use(express.json());
+app.use(express.json({ verify: (req, res, buf) => { (req as any).rawBody = buf; } }));
 app.use(cookieParser());
 
 import { syncPermissions } from './utils/syncPermissions.js';
 
 // Database
-connectDB().then(() => {
+connectDB().then(async () => {
+    // Session-assertion secret validation (design §3, secret-key segregation):
+    // TELEGRAM_SESSION_SECRET is MANDATORY and has NO fallback to
+    // TELEGRAM_HANDOFF_SECRET / JWT_SECRET / any default. Fail fast at
+    // startup — a missing secret must not silently degrade to a weaker
+    // signing key.
+    const { validateSessionSecretConfigured } = await import('./services/telegramSession.service.js');
+    if (!validateSessionSecretConfigured()) {
+        console.error('[session-assertion] TELEGRAM_SESSION_SECRET is not configured. '
+            + 'Session assertions cannot be signed and there is no fallback secret. Refusing to start.');
+        process.exit(1);
+    }
+
     syncPermissions();
+    // B2: registry integrity pin + issue reconciler (design §4.7, §9.10).
+    // The reconciler is a backend timer — recovery never depends on
+    // Telegram re-delivery. It does NOT create production indexes
+    // (autoIndex is disabled in production via config/db.ts).
+    console.log(`[B2] command registry fingerprint: ${registryFingerprint()}`);
+    startIssueReconciler({ intervalMs: 30_000 });
+
+    // Session-assertion registry cleanup (audit-retention principle): a
+    // timer marks expired assertions as revoked (reason 'expired') but
+    // NEVER deletes records. Marking is safe under autoIndex-disabled
+    // production config — no index creation happens here.
+    const { sweepExpiredSessions } = await import('./services/telegramSession.service.js');
+    const sessionSweepTimer = setInterval(async () => {
+        try {
+            const n = await sweepExpiredSessions();
+            if (n > 0) console.log(`[session-assertion] swept ${n} expired assertion(s)`);
+        } catch (err) {
+            console.error('[session-assertion] sweep failed:', err);
+        }
+    }, 30_000);
+    sessionSweepTimer.unref();
 });
 
 import userRoutes from './routes/user.routes.js';
@@ -44,6 +77,11 @@ import { locationTypeRoutes } from './routes/locationType.routes.js';
 import databaseRoutes from './routes/database.routes.js';
 import assetTemplateRoutes from './routes/assetTemplate.routes.js';
 import auditLogRoutes from './routes/auditLog.routes.js';
+import telegramPairingRoutes from './routes/telegramPairing.routes.js';
+import telegramWebhookRoutes from './routes/telegramWebhook.routes.js';
+import telegramIhsRoutes from './routes/telegramIhs.routes.js';
+import { startIssueReconciler } from './services/issueReconciler.service.js';
+import { registryFingerprint } from './config/commandRegistry.js';
 
 // Routes
 app.get('/api/health', (req, res) => {
@@ -72,6 +110,10 @@ app.use('/api/v1/location-types', locationTypeRoutes);
 app.use('/api/v1/database', databaseRoutes);
 app.use('/api/v1/asset-templates', assetTemplateRoutes);
 app.use('/api/v1/audit-logs', auditLogRoutes);
+app.use('/api/v1', telegramPairingRoutes);
+app.use('/api/v1', telegramWebhookRoutes);
+// B2 IHT gateway: /telegram/action, /telegram/session/assert (design §8)
+app.use('/api/v1', telegramIhsRoutes);
 app.use('/api/v1/vendors', vendorRoutes);
 
 import supplyRoutes from './routes/supply.routes.js';

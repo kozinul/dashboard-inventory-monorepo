@@ -223,7 +223,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Permission[]> = {
         { resource: 'branches', actions: viewOnly() },
         { resource: 'vendors', actions: viewCreateEdit() },
         { resource: 'data_management', actions: viewOnly() },
-        { resource: 'stock_opname', actions: viewOnly() },
+        { resource: 'stock_opname', actions: viewCreateEdit() },
         { resource: 'item_mutation_report', actions: viewOnly() },
     ],
 

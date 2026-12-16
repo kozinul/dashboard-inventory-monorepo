@@ -10,7 +10,8 @@
         "seed": "tsx src/scripts/seed.ts",
         "seed:prod": "tsx src/scripts/init-production.ts",
         "lint": "eslint src --ext .ts",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "test": "tsx --test src/**/*.test.ts"
     },
     "dependencies": {
         "@dashboard/schemas": "workspace:*",

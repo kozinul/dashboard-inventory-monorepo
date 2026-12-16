@@ -44,6 +44,12 @@ const stockOpnameSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    operationEvidence: [{
+        ref: { type: String, required: true },
+        jti: { type: String, required: true },
+        stepId: { type: String, required: true },
+        at: { type: Date, default: Date.now }
+    }],
     approvedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',

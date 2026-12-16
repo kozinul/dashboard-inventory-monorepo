@@ -71,7 +71,15 @@ const userSchema = new mongoose.Schema({
         type: Boolean,
         default: true
     },
-    lastLogin: Date
+    lastLogin: Date,
+    telegramId: {
+        type: String,
+        unique: true,
+        sparse: true,
+        trim: true
+    },
+    telegramPairingTokenHash: String,
+    telegramPairingExpiresAt: Date
 }, {
     timestamps: true
 });
