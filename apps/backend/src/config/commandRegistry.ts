@@ -208,6 +208,30 @@ export const COMMAND_REGISTRY: CommandRegistryEntry[] = [
         rbac: { resource: 'stock_opname', action: 'create' }
     },
     {
+        registryKey: 'event.list',
+        zone: 1,
+        action: 'event.list',
+        purpose: 'action',
+        renderCanonical: () => ({}),
+        rbac: { resource: 'events', action: 'view' }
+    },
+    {
+        registryKey: 'rental.confirm',
+        zone: 1,
+        action: 'rental.confirm',
+        purpose: 'action',
+        renderCanonical: (args: any) => ({ eventId: args.eventId }),
+        rbac: { resource: 'rental', action: 'edit' }
+    },
+    {
+        registryKey: 'rental.cancel',
+        zone: 1,
+        action: 'rental.cancel',
+        purpose: 'action',
+        renderCanonical: (args: any) => ({ eventId: args.eventId }),
+        rbac: { resource: 'rental', action: 'edit' }
+    },
+    {
         registryKey: 'report.mutation',
         zone: 1,
         action: 'report.mutation',

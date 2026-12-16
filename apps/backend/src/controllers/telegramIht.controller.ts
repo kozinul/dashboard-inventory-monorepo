@@ -581,6 +581,84 @@ export const handleTelegramAction = async (req: Request, res: Response, next: Ne
                 logIhtAudit('stock_opname.list', user._id, handoff.jti);
                 return;
             }
+            case 'event.list': {
+                const permitted = await userHasRbacPermission(user, 'events', 'view');
+                if (!permitted) {
+                    res.status(403);
+                    res.json({ success: false, error: 'permission_denied', reason: "no 'events:view' access" });
+                    return;
+                }
+                const Event = (await import('../models/event.model.js')).default;
+                const events = await Event.find({
+                    $or: [{ branchId: user.branchId ?? null }, { branchId: null }]
+                }).limit(20);
+                res.json({ success: true, userId: user._id.toString(), action, result: events });
+                return;
+            }
+            case 'rental.confirm':
+            case 'rental.cancel': {
+                const permitted = await userHasRbacPermission(user, 'rental', 'edit');
+                if (!permitted) {
+                    res.status(403);
+                    res.json({ success: false, error: 'permission_denied', reason: "no 'rental:update' access" });
+                    return;
+                }
+                const eventId = String(payload.eventId ?? '');
+                if (!eventId) {
+                    res.status(400);
+                    res.json({ success: false, error: 'bad_request', reason: 'eventId required' });
+                    return;
+                }
+
+                const Event = (await import('../models/event.model.js')).default;
+                const eventDoc = await Event.findOne({
+                    _id: eventId,
+                    $or: [{ branchId: user.branchId ?? null }, { branchId: null }]
+                });
+                if (!eventDoc) {
+                    res.status(404);
+                    res.json({ success: false, error: 'event_not_found', reason: 'event not found in scope' });
+                    return;
+                }
+
+                const jti = handoff.jti;
+                const stepId = action;
+                const operationId = deriveOperationId(jti);
+                
+                let pre;
+                try {
+                    pre = await preWriteLedger({
+                        jti,
+                        stepId,
+                        endpoint: 'action',
+                        action,
+                        userId: user._id.toString(),
+                        businessKeyInput: `${deriveOperationRef(operationId, stepId)}:${eventId}`
+                    });
+                } catch (err) {
+                    if (err instanceof AmbiguousOperationError) {
+                        res.status(409);
+                        res.json({ success: false, error: 'operation_ambiguous', reason: 'manual review required' });
+                        return;
+                    }
+                    throw err;
+                }
+                if (pre.skipped) {
+                    res.json({ success: true, userId: user._id.toString(), operationId: pre.operationId, action, result: { skipped: true } });
+                    return;
+                }
+
+                const newStatus = action === 'rental.confirm' ? 'confirmed' : 'cancelled';
+                const saved = await Event.findByIdAndUpdate(eventId, {
+                    $set: { status: newStatus },
+                    $push: { operationEvidence: { operationId, jti, stepId, timestamp: new Date() } }
+                }, { new: true });
+
+                await completeLedger(jti, stepId, saved?._id.toString());
+                
+                res.json({ success: true, userId: user._id.toString(), operationId, action, result: { eventId, status: newStatus } });
+                return;
+            }
             default:
                 // Not a registry-authorized action — cannot reach here via
                 // verifyIhs (allowedAction binding); fail closed.
