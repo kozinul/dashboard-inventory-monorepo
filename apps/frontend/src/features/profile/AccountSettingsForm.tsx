@@ -6,9 +6,14 @@ import { PasswordField } from '@/components/ui/PasswordField';
 interface AccountSettingsFormProps {
     profile: UserProfile;
     onUpdate?: (data: any) => Promise<void>;
+    /**
+     * Rendered inside the scrolling panel, AFTER the form element, so
+     * panel buttons (type="button") never submit the profile form.
+     */
+    extraContent?: React.ReactNode;
 }
 
-export function AccountSettingsForm({ profile, onUpdate }: AccountSettingsFormProps) {
+export function AccountSettingsForm({ profile, onUpdate, extraContent }: AccountSettingsFormProps) {
     const [formData, setFormData] = useState({
         name: profile.name,
         email: profile.email,
@@ -173,6 +178,10 @@ export function AccountSettingsForm({ profile, onUpdate }: AccountSettingsFormPr
                     </div>
                 </div>
             </form>
+
+            {/* Extra panel content (e.g. Telegram pairing) — inside the
+                scroll container, outside the form element. */}
+            {extraContent}
         </div>
     );
 }

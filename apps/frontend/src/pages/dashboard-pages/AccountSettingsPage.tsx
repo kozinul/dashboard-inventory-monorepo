@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ProfileInfoPanel } from '@/features/profile/ProfileInfoPanel';
 import { AccountSettingsForm } from '@/features/profile/AccountSettingsForm';
+import { TelegramPairingPanel } from '@/features/profile/TelegramPairingPanel';
 import { useAuthStore } from '@/store/authStore';
 import { userService } from '@/services/userService';
 import { assignmentService } from '@/services/assignmentService';
@@ -78,7 +79,7 @@ export default function AccountSettingsPage() {
     return (
         <div className="flex flex-1">
             <ProfileInfoPanel profile={profile} />
-            <AccountSettingsForm profile={profile} onUpdate={handleUpdateProfile} />
+            <AccountSettingsForm profile={profile} onUpdate={handleUpdateProfile} extraContent={<TelegramPairingPanel />} />
         </div>
     );
 }
