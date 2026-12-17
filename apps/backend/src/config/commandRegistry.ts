@@ -136,8 +136,8 @@ export function matchTextToEntry(entry: CommandRegistryEntry, text: string | nul
             return { itemType, from, to };
         }
         case 'pairing': {
-            // Grammar: /pair <64-hex-token>
-            const m = trimmed.match(/^\/pair\s+([0-9a-fA-F]{64})$/);
+            // Grammar: /pair <64-hex-token> OR /start <64-hex-token>
+            const m = trimmed.match(/^\/(?:pair|start)\s+([0-9a-fA-F]{64})$/);
             if (!m) return null;
             return { tokenHash: m[1].toLowerCase() };
         }

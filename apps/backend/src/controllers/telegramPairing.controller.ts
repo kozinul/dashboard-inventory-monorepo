@@ -141,9 +141,29 @@ export const linkTelegram = async (
             }
         );
 
+        // ... (existing linkTelegram logic)
         if (!user) {
             res.status(401);
             throw new Error('Invalid or expired pairing token');
+        }
+
+        // Send welcome message to Telegram
+        try {
+            const botToken = process.env.TELEGRAM_BOT_TOKEN;
+            if (botToken) {
+                const welcomeMsg = `Selamat datang, ${user.name}! Akun Telegram Anda berhasil terhubung dengan Sistem Inventory.`;
+                await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_id: telegramId,
+                        text: welcomeMsg
+                    })
+                });
+            }
+        } catch (err) {
+            // Log error but don't fail the pairing
+            console.error('Failed to send welcome message:', err);
         }
 
         res.json({
